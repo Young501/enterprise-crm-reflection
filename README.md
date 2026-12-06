@@ -2,55 +2,69 @@
 
 As a Full-Stack Engineer at Shanghai Fanci, I worked on the company’s internal CRM for client, contract and finance operations. The company keeps the commercial system’s source code private. This reflection covers how I handled recurring charges and payment corrections, and how I made reconciliation changes reviewable before they were applied.
 
-[Engineering tickets](TICKETS.md)
+[Engineering work log](TICKETS.md) — [CRM-03](TICKETS.md#crm-03), [CRM-04](TICKETS.md#crm-04), [CRM-05](TICKETS.md#crm-05), [CRM-13](TICKETS.md#crm-13), [CRM-14](TICKETS.md#crm-14).
 
-## My Contributions
+## My role
 
-- Built customer-list and portfolio-summary views, including service-manager lookup. Worked on onboarding, including customer source details and recurring charges.
-- Implemented customer-linked contract records and worked on validated churn registration and history.
-- Updated finance flows across customer records, receivables, payment history, expenses and collection tasks. Added reconciliation logic to bring the workflow back into agreement with the recorded payments.
-- Added a preview and apply path for scoped status reconciliation. When an earlier payment was corrected, I also checked whether its generated renewal bill could be removed without losing an existing receipt.
-- Clarified the user-facing label for the charge amount so it described the payment period. Investigated a date calculation error in first-cycle creation and added input validation around the failing path.
+I implemented customer and contract workflows, portfolio views and validated churn registration. My finance work included shared receivable-state calculation, payment-history corrections, reconciliation preview and apply, and guarded handling of automatically generated next-cycle bills.
 
-## Overview
+**Stack:** Next.js, React, TypeScript, Supabase Auth, PostgreSQL and Storage.
 
-Shanghai Fanci used an internal CRM to manage clients, contracts, financial records and document archives. I worked across the customer and finance workflows, including the relationship between recurring service charges, posted payments and collection work.
-
-## Business Challenge
-
-Finance staff needed to know the amount due for each service period, what had already been paid and which items still needed action. One recurring charge field was easy to read as a total contract value. A value entered under that interpretation could affect each generated receivable and make the customer record disagree with reporting and collections.
-
-## Tech Stack
-
-Next.js, React, TypeScript and Supabase Auth, PostgreSQL and Storage. Application roles govern staff workflows. The scope of database row-level security for the workflows described here is pending confirmation.
-
-## System Architecture
+## The business model
 
 ```mermaid
-flowchart LR
-    S[Staff] --> C[CRM workflows] --> A[Authenticated application APIs]
-    A --> P[Supabase records and attachments]
-    P --> R[Receivables and payment reconciliation]
-    R --> T[Finance reporting and collection tasks]
+flowchart TD
+    C[Customer and contract] --> P[Billing periods]
+    P --> S[Shared balance and status rule]
+    R[Recorded payments] --> S
+    S --> V[Scoped preview shows differences]
+    V --> A{Operator confirms apply?}
+    A -->|Yes| T[Update receivable status and collection tasks]
+    A -->|No| Z[Keep existing records]
+    R --> RC[Qualifying payment correction]
+    RC --> N{Related auto-generated next bill?}
+    N -->|No| Z
+    N -->|Yes| E{Payment or linked receipt?}
+    E -->|Yes| H[Preserve and flag]
+    E -->|No and eligible| X[Remove unpaid generated bill and its tasks]
 ```
 
-## Engineering Decisions
+## Decisions and trade-offs
 
-I made the period amount explicit at the point of entry and used a shared status calculation for finance workflows. Status depended on the amount payable, what had been paid and whether the period was overdue. This gave list views and reconciliation routines a common rule to follow. Decisions about service periods and payment status stayed in application logic, where they could be applied consistently across customer and finance screens.
+### 1. Make finance state follow a shared rule
 
-The CRM stayed on Supabase during hosting changes. The member website and its file delivery portal retained their own accounts and data model, so changing where the web apps ran did not require moving CRM identities and attachments at the same time.
+The period amount was easy to interpret as a total contract value. I clarified the input at onboarding and corrected a date-calculation failure so invalid dates would be rejected before serialisation.
 
-## Technical Challenges
+Across finance screens I introduced a shared calculation based on the period amount, recorded payments and due date. Paid or overpaid items display no remaining balance. This avoids customer views and collection workflows using inconsistent definitions of settlement.
 
-One first-payment scenario could fail when the first cycle end became an invalid date. The fix corrected the date calculation and validated the inputs before serialising the result. Another challenge was that recording a payment could affect several views at once. Reconciliation needed to account for unpaid, partial, paid and overdue periods consistently across payment history and collection work.
+A shared function is not enough if stored or dependent records have already drifted. The system still needs a way to identify and correct stale state. This is why I added reconciliation rather than assuming every existing record would be correct after updating the calculation.
+
+### 2. Preview before applying changes
+
+The reconciliation endpoint supports a customer- or invoice-scoped preview and a separate application of the correction. An operator can see the affected state without immediately modifying finance records. Collection tasks can then be adjusted against the current remaining balance.
+
+The alternative would be a broad automatic repair. A bounded operation is easier to review, but preview and apply are not inherently atomic with other payment activity. I would not treat the preview as a guarantee that inputs have not changed.
+
+### 3. Preserve financial history during a correction
+
+A paid billing period can lead to an automatically generated later bill. If the earlier payment is corrected, deleting that later bill indiscriminately could remove a legitimate receipt. I added conditional cleanup of an associated generated bill, preserving it and warning the operator where related payment evidence exists.
+
+| Illustrative correction scenario | Expected handling |
+|---|---|
+| Generated later bill has no payment evidence | Eligible for guarded cleanup |
+| Later bill has recorded payment or linked receipt | Preserve it and flag for review |
+| Later bill is unrelated to the corrected period | Leave unchanged |
+
+The merged change includes this conditional behaviour. The table illustrates the design rather than reporting a new test run.
 
 ## Outcomes
 
-**Delivered.** Staff could trace a customer or contract to receivables, recorded payments and outstanding amounts for follow-up. Reconciliation supported a customer- or invoice-scoped preview before applying changes.
-
-**Evidence.** The finance reliability changes are recorded in source history. Before-and-after reconciliation time and error rates are unavailable.
+Finance reliability changes, including the shared status calculation, scoped reconciliation and guarded payment correction, are recorded as merged. The CRM retained its separate Supabase identity and data layer during web hosting changes. No measured finance error-rate or reconciliation-time improvement is claimed.
 
 ## Reflection
 
-- **Agree on a worked ledger with finance.** I would use a month-end contract to walk through the first cycle, a partial payment, an overdue balance and a correction to an earlier payment. Finance could confirm the expected balance, next invoice and collection status at each step, and those examples could drive both UI checks and automated tests.
-- **Link each preview to what was applied.** I would record its scope, input versions and resulting changes, and ask the operator to recompute if a new payment appeared in the meantime. That would make downstream changes explainable and avoid applying a stale preview.
+I would reassess which finance states should be derived on read and which genuinely need to be stored for workflow or historical reasons. Where persisted state is necessary, I would make the relationship to the payment ledger explicit; the choice depends on query performance and audit requirements, not convenience alone.
+
+I would also give reconciliation an input version or equivalent precondition and design payment corrections around a clear transaction boundary for related database changes. If a correction cannot safely be applied because new activity occurred, the operator should recompute it. For destructive operations I would evaluate reversible correction records or constrained transactions, subject to the business's retention rules.
+
+Finally, I would agree with finance on month-end calendar conventions, rounding and currency semantics before treating edge cases as resolved. These are proposed improvements, not claims about the current implementation.
