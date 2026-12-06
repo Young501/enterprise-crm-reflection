@@ -1,10 +1,6 @@
-# Enterprise CRM System
+# Enterprise CRM System — Engineering Reflection
 
-Shanghai Fanci · Commercial Engineering Case Study
-
-> **Confidentiality**
->
-> This is a commercial engineering case study. The original commercial source code, customer details, contracts, payment figures and internal access policies are private.
+As a Full-Stack Engineer at Shanghai Fanci, I worked on the company’s internal CRM for client, contract and finance operations. The company keeps the commercial system’s source code private. This reflection covers how I handled recurring charges and payment corrections, and how I made reconciliation changes reviewable before they were applied.
 
 [Engineering tickets](TICKETS.md)
 
